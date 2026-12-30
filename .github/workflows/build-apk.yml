@@ -1,0 +1,45 @@
+name: Build Quest APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      GODOT: "4.6"
+      PLUGIN: "5.1.0-stable"
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Unpack project
+        run: for z in *.zip; do if [ -f "$z" ]; then unzip -oq "$z"; fi; done
+      - name: Get Godot and the Quest plugin
+        run: |
+          url=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          wget -q $url/Godot_v$GODOT-stable_linux.x86_64.zip -O /tmp/godot.zip
+          wget -q $url/Godot_v$GODOT-stable_export_templates.tpz -O /tmp/templates.zip
+          wget -q https://github.com/GodotVR/godot_openxr_vendors/releases/download/$PLUGIN/godotopenxrvendorsaddon.zip -O /tmp/vendors.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mkdir -p ~/.local/share/godot/export_templates/$GODOT.stable addons
+          unzip -qj /tmp/templates.zip -d ~/.local/share/godot/export_templates/$GODOT.stable
+          unzip -q /tmp/vendors.zip -d /tmp/vendors
+          cp -r "$(find /tmp/vendors -type d -name godotopenxrvendors | head -1)" addons/
+      - name: Build APK
+        run: |
+          godot=/tmp/godot/Godot_v$GODOT-stable_linux.x86_64
+          keytool -genkeypair -keystore /tmp/debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug"
+          mkdir -p ~/.config/godot build
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/editor_settings-$GODOT.tres
+          touch build/.gdignore
+          $godot --headless --import
+          $godot --headless --install-android-build-template --export-debug Quest build/primal.apk
+          test -f build/primal.apk
+      - uses: actions/upload-artifact@v5
+        with:
+          name: PrimalEvolutionVR-apk
+          path: build/primal.apk
+concurrency: 
